@@ -1,0 +1,647 @@
+// =====================================================
+// CONTIGO 24/7 — Prisma Schema
+// PostgreSQL 16 | Prisma 6.x stable
+// =====================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── ENUMS ───────────────────────────────────────────
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  PENDING_VERIFICATION
+
+  @@map("user_status")
+}
+
+enum RoleName {
+  USER
+  ADVISOR
+  ADMIN
+  SUPER_ADMIN
+
+  @@map("role_name")
+}
+
+enum DocumentType {
+  CEDULA
+  EPS_CARD
+  MEDICAL_ORDER
+  AUTHORIZATION
+  LAB_RESULT
+  PRESCRIPTION
+  DISCHARGE_SUMMARY
+  CONSENT_FORM
+  INVOICE
+  REPORT
+  OTHER
+
+  @@map("document_type")
+}
+
+enum HealthRegime {
+  CONTRIBUTIVO
+  SUBSIDIADO
+  ESPECIAL
+  EXCEPCION
+
+  @@map("health_regime")
+}
+
+enum RequestStatus {
+  DRAFT
+  SUBMITTED
+  IN_REVIEW
+  IN_PROGRESS
+  WAITING_USER
+  WAITING_PROVIDER
+  RESOLVED
+  CLOSED
+  CANCELLED
+
+  @@map("request_status")
+}
+
+enum RequestPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+
+  @@map("request_priority")
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+
+  @@map("appointment_status")
+}
+
+enum AppointmentType {
+  IN_PERSON
+  PHONE
+  VIDEO
+  HOME_VISIT
+
+  @@map("appointment_type")
+}
+
+enum ReminderStatus {
+  PENDING
+  SENT
+  FAILED
+  CANCELLED
+
+  @@map("reminder_status")
+}
+
+enum ReminderType {
+  EMAIL
+  SMS
+  PUSH
+  IN_APP
+
+  @@map("reminder_type")
+}
+
+enum NotificationChannel {
+  EMAIL
+  SMS
+  PUSH
+  IN_APP
+
+  @@map("notification_channel")
+}
+
+enum NotificationType {
+  REQUEST_STATUS_CHANGE
+  APPOINTMENT_REMINDER
+  APPOINTMENT_CANCELLED
+  APPOINTMENT_CONFIRMED
+  DOCUMENT_UPLOADED
+  COMMENT_ADDED
+  CASE_ASSIGNED
+  CASE_UPDATED
+  SYSTEM
+
+  @@map("notification_type")
+}
+
+enum DocumentFileStatus {
+  PENDING
+  UPLOADED
+  FAILED
+  DELETED
+
+  @@map("document_file_status")
+}
+
+enum SupportCaseStatus {
+  OPEN
+  IN_PROGRESS
+  PENDING_USER
+  RESOLVED
+  CLOSED
+
+  @@map("support_case_status")
+}
+
+enum SupportCaseType {
+  GENERAL_INQUIRY
+  COMPLAINT
+  FOLLOW_UP
+  EMERGENCY
+  AUTHORIZATION
+  REFERRAL
+
+  @@map("support_case_type")
+}
+
+enum AuditAction {
+  CREATE
+  READ
+  UPDATE
+  DELETE
+  LOGIN
+  LOGOUT
+  LOGIN_FAILED
+  PASSWORD_CHANGE
+  PASSWORD_RESET
+  EMAIL_VERIFY
+  ROLE_CHANGE
+  STATUS_CHANGE
+  DOCUMENT_UPLOAD
+  DOCUMENT_DOWNLOAD
+  DOCUMENT_DELETE
+  EXPORT
+  SUBMIT
+  CANCEL
+  TRANSITION
+  CLOSE
+  ADMIN_ACCESS
+
+  @@map("audit_action")
+}
+
+// ─── MODELS ──────────────────────────────────────────
+
+model User {
+  id                    String     @id @default(uuid())
+  email                 String     @unique
+  passwordHash          String     @map("password_hash")
+  firstName             String     @map("first_name")
+  lastName              String     @map("last_name")
+  phone                 String?
+  status                UserStatus @default(PENDING_VERIFICATION)
+  emailVerifiedAt       DateTime?  @map("email_verified_at")
+  lastLoginAt           DateTime?  @map("last_login_at")
+  failedLoginAttempts   Int        @default(0) @map("failed_login_attempts")
+  lockedUntil           DateTime?  @map("locked_until")
+  createdAt             DateTime   @default(now()) @map("created_at")
+  updatedAt             DateTime   @updatedAt @map("updated_at")
+  deletedAt             DateTime?  @map("deleted_at")
+
+  // Relations
+  roles                 UserRole[]
+  beneficiaries         Beneficiary[]
+  requests              Request[]        @relation("RequestOwner")
+  comments              RequestComment[]
+  documents             Document[]
+  appointments          Appointment[]
+  reminders             Reminder[]
+  notifications         Notification[]
+  supportCasesAsUser    SupportCase[]    @relation("SupportCaseUser")
+  supportCasesAsAdvisor SupportCase[]    @relation("SupportCaseAdvisor")
+  auditLogs             AuditLog[]
+  consents              Consent[]
+  refreshTokens         RefreshToken[]
+  passwordResets        PasswordReset[]
+  emailVerifications    EmailVerification[]
+  assignedRequests      Request[]        @relation("RequestAssignee")
+  timelineEntries       RequestTimeline[]
+
+  @@index([status, deletedAt])
+  @@map("users")
+}
+
+model Role {
+  id          String   @id @default(uuid())
+  name        RoleName @unique
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  users       UserRole[]
+
+  @@map("roles")
+}
+
+model UserRole {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  roleId    String   @map("role_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@index([userId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+model Beneficiary {
+  id              String       @id @default(uuid())
+  userId          String       @map("user_id")
+  firstName       String       @map("first_name")
+  lastName        String       @map("last_name")
+  documentType    String       @map("document_type")
+  documentNumber  String       @map("document_number")
+  birthDate       DateTime     @map("birth_date")
+  relationship    String
+  healthRegime    HealthRegime @map("health_regime")
+  epsName         String       @map("eps_name")
+  epsCode         String?      @map("eps_code")
+  affiliationNum  String?      @map("affiliation_num")
+  phone           String?
+  email           String?
+  notes           String?
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
+  deletedAt       DateTime?    @map("deleted_at")
+
+  // Relations
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  requests        Request[]
+  appointments    Appointment[]
+  documents       Document[]
+
+  @@index([userId, deletedAt])
+  @@index([documentNumber])
+  @@map("beneficiaries")
+}
+
+model RequestCategory {
+  id          String    @id @default(uuid())
+  name        String    @unique
+  description String?
+  slug        String    @unique
+  isActive    Boolean   @default(true) @map("is_active")
+  sortOrder   Int       @default(0) @map("sort_order")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  requests    Request[]
+
+  @@index([isActive])
+  @@map("request_categories")
+}
+
+model Request {
+  id            String          @id @default(uuid())
+  userId        String          @map("user_id")
+  beneficiaryId String?         @map("beneficiary_id")
+  categoryId    String          @map("category_id")
+  assignedToId  String?         @map("assigned_to_id")
+  title         String
+  description   String
+  status        RequestStatus   @default(DRAFT)
+  priority      RequestPriority @default(MEDIUM)
+  resolvedAt    DateTime?       @map("resolved_at")
+  closedAt      DateTime?       @map("closed_at")
+  cancelledAt   DateTime?       @map("cancelled_at")
+  cancelReason  String?         @map("cancel_reason")
+  dueDate       DateTime?       @map("due_date")
+  metadata      Json?
+  createdAt     DateTime        @default(now()) @map("created_at")
+  updatedAt     DateTime        @updatedAt @map("updated_at")
+  deletedAt     DateTime?       @map("deleted_at")
+
+  // Relations
+  user          User            @relation("RequestOwner", fields: [userId], references: [id])
+  assignedTo    User?           @relation("RequestAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  beneficiary   Beneficiary?    @relation(fields: [beneficiaryId], references: [id])
+  category      RequestCategory @relation(fields: [categoryId], references: [id])
+  timeline      RequestTimeline[]
+  comments      RequestComment[]
+  documents     Document[]
+  appointments  Appointment[]
+  supportCases  SupportCase[]
+
+  @@index([userId, deletedAt, createdAt])
+  @@index([assignedToId, status])
+  @@index([status, priority, createdAt])
+  @@index([categoryId])
+  @@map("requests")
+}
+
+model RequestTimeline {
+  id          String        @id @default(uuid())
+  requestId   String        @map("request_id")
+  actorId     String?       @map("actor_id")
+  fromStatus  RequestStatus? @map("from_status")
+  toStatus    RequestStatus  @map("to_status")
+  note        String?
+  metadata    Json?
+  createdAt   DateTime      @default(now()) @map("created_at")
+
+  // Relations
+  request     Request       @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  actor       User?         @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([requestId, createdAt])
+  @@map("request_timeline")
+}
+
+model RequestComment {
+  id          String    @id @default(uuid())
+  requestId   String    @map("request_id")
+  authorId    String    @map("author_id")
+  content     String
+  isInternal  Boolean   @default(false) @map("is_internal")
+  editedAt    DateTime? @map("edited_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  // Relations
+  request     Request   @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  author      User      @relation(fields: [authorId], references: [id])
+
+  @@index([requestId, createdAt])
+  @@index([authorId])
+  @@map("request_comments")
+}
+
+model Document {
+  id              String             @id @default(uuid())
+  userId          String             @map("user_id")
+  beneficiaryId   String?            @map("beneficiary_id")
+  requestId       String?            @map("request_id")
+  type            DocumentType
+  name            String
+  description     String?
+  mimeType        String             @map("mime_type")
+  sizeBytes       Int                @map("size_bytes")
+  storageKey      String             @unique @map("storage_key")
+  checksum        String?
+  status          DocumentFileStatus @default(PENDING)
+  uploadedAt      DateTime?          @map("uploaded_at")
+  expiresAt       DateTime?          @map("expires_at")
+  createdAt       DateTime           @default(now()) @map("created_at")
+  updatedAt       DateTime           @updatedAt @map("updated_at")
+  deletedAt       DateTime?          @map("deleted_at")
+  metadata        Json?
+
+  // Relations
+  user            User               @relation(fields: [userId], references: [id])
+  beneficiary     Beneficiary?       @relation(fields: [beneficiaryId], references: [id])
+  request         Request?           @relation(fields: [requestId], references: [id])
+
+  @@index([userId, deletedAt, createdAt])
+  @@index([requestId])
+  @@index([beneficiaryId])
+  @@index([status])
+  @@map("documents")
+}
+
+model Appointment {
+  id              String            @id @default(uuid())
+  userId          String            @map("user_id")
+  requestId       String?           @map("request_id")
+  beneficiaryId   String?           @map("beneficiary_id")
+  providerId      String?           @map("provider_id")
+  type            AppointmentType
+  status          AppointmentStatus @default(SCHEDULED)
+  title           String
+  description     String?
+  scheduledAt     DateTime          @map("scheduled_at")
+  durationMinutes Int               @default(30) @map("duration_minutes")
+  location        String?
+  meetingUrl      String?           @map("meeting_url")
+  notes           String?
+  cancelReason    String?           @map("cancel_reason")
+  completedAt     DateTime?         @map("completed_at")
+  cancelledAt     DateTime?         @map("cancelled_at")
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
+  deletedAt       DateTime?         @map("deleted_at")
+
+  // Relations
+  user            User              @relation(fields: [userId], references: [id])
+  request         Request?          @relation(fields: [requestId], references: [id])
+  beneficiary     Beneficiary?      @relation(fields: [beneficiaryId], references: [id])
+  provider        HealthProvider?   @relation(fields: [providerId], references: [id])
+  reminders       Reminder[]
+
+  @@index([userId, status, scheduledAt])
+  @@index([scheduledAt])
+  @@index([requestId])
+  @@index([beneficiaryId])
+  @@map("appointments")
+}
+
+model Reminder {
+  id            String         @id @default(uuid())
+  userId        String         @map("user_id")
+  appointmentId String?        @map("appointment_id")
+  type          ReminderType
+  status        ReminderStatus @default(PENDING)
+  title         String
+  message       String
+  scheduledAt   DateTime       @map("scheduled_at")
+  sentAt        DateTime?      @map("sent_at")
+  failedAt      DateTime?      @map("failed_at")
+  failReason    String?        @map("fail_reason")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+
+  // Relations
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appointment   Appointment?   @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
+  @@index([status, scheduledAt])
+  @@index([appointmentId])
+  @@map("reminders")
+}
+
+model Notification {
+  id          String              @id @default(uuid())
+  userId      String              @map("user_id")
+  type        NotificationType
+  channel     NotificationChannel @default(IN_APP)
+  title       String
+  body        String
+  refType     String?             @map("ref_type")
+  refId       String?             @map("ref_id")
+  isRead      Boolean             @default(false) @map("is_read")
+  readAt      DateTime?           @map("read_at")
+  sentAt      DateTime?           @map("sent_at")
+  failedAt    DateTime?           @map("failed_at")
+  failReason  String?             @map("fail_reason")
+  createdAt   DateTime            @default(now()) @map("created_at")
+
+  // Relations
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@index([userId, createdAt])
+  @@map("notifications")
+}
+
+model SupportCase {
+  id          String            @id @default(uuid())
+  userId      String            @map("user_id")
+  advisorId   String?           @map("advisor_id")
+  requestId   String?           @map("request_id")
+  type        SupportCaseType
+  status      SupportCaseStatus @default(OPEN)
+  priority    RequestPriority   @default(MEDIUM)
+  subject     String
+  description String
+  resolution  String?
+  resolvedAt  DateTime?         @map("resolved_at")
+  closedAt    DateTime?         @map("closed_at")
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @updatedAt @map("updated_at")
+  deletedAt   DateTime?         @map("deleted_at")
+
+  // Relations
+  user        User              @relation("SupportCaseUser", fields: [userId], references: [id])
+  advisor     User?             @relation("SupportCaseAdvisor", fields: [advisorId], references: [id], onDelete: SetNull)
+  request     Request?          @relation(fields: [requestId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
+  @@index([advisorId, status])
+  @@map("support_cases")
+}
+
+model HealthProvider {
+  id           String   @id @default(uuid())
+  name         String
+  code         String?  @unique
+  type         String
+  specialty    String?
+  city         String?
+  address      String?
+  phone        String?
+  email        String?
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  appointments Appointment[]
+
+  @@index([isActive])
+  @@index([city])
+  @@map("health_providers")
+}
+
+model AuditLog {
+  id           String      @id @default(uuid())
+  userId       String?     @map("user_id")
+  action       AuditAction
+  resourceType String?     @map("resource_type")
+  resourceId   String?     @map("resource_id")
+  ipAddress    String?     @map("ip_address")
+  userAgent    String?     @map("user_agent")
+  detail       Json?
+  createdAt    DateTime    @default(now()) @map("created_at")
+
+  // Relations
+  user         User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([action])
+  @@index([resourceType, resourceId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model Consent {
+  id          String   @id @default(uuid())
+  userId      String   @map("user_id")
+  type        String
+  version     String
+  acceptedAt  DateTime @default(now()) @map("accepted_at")
+  ipAddress   String?  @map("ip_address")
+  userAgent   String?  @map("user_agent")
+  revokedAt   DateTime? @map("revoked_at")
+
+  // Relations
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+  @@map("consents")
+}
+
+model RefreshToken {
+  id          String    @id @default(uuid())
+  userId      String    @map("user_id")
+  tokenHash   String    @unique @map("token_hash")
+  family      String    // for rotation detection
+  expiresAt   DateTime  @map("expires_at")
+  revokedAt   DateTime? @map("revoked_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  ipAddress   String?   @map("ip_address")
+  userAgent   String?   @map("user_agent")
+
+  // Relations
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([family])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+model PasswordReset {
+  id          String    @id @default(uuid())
+  userId      String    @map("user_id")
+  tokenHash   String    @unique @map("token_hash")
+  expiresAt   DateTime  @map("expires_at")
+  usedAt      DateTime? @map("used_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  ipAddress   String?   @map("ip_address")
+
+  // Relations
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_resets")
+}
+
+// Email-verification tokens: only the SHA-256 hash is stored, the raw token travels by email.
+model EmailVerification {
+  id          String    @id @default(uuid())
+  userId      String    @map("user_id")
+  tokenHash   String    @unique @map("token_hash")
+  expiresAt   DateTime  @map("expires_at")
+  usedAt      DateTime? @map("used_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("email_verifications")
+}
